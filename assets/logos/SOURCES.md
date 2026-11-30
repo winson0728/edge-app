@@ -60,3 +60,9 @@
 | MLOps（琥珀） | `edgeai-model-release-controller`（模型方塊＋上架箭頭） |
 | IoT/OT（綠） | `edgeai-device-adapter`（晶片接腳） |
 | 網路（天藍） | `doublinks`（雙鏈結） |
+
+## 自研應用：沿用產品本身的圖示
+
+| Chart | 檔案 | 來源 |
+|---|---|---|
+| `relayfield` | `relayfield.png` | Relayfield 專案 `public/icons/relay-512.png`（App 與網頁用的同一張，512×512） |

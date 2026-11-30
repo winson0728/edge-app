@@ -1,0 +1,120 @@
+# ── Relayfield 對講伺服器 Helm values ──────────────────────────────────
+# 這份 values 不含任何金鑰、密碼、憑證或內部位址；機密一律放在 Secret（見 accessKey 與 tls）。
+#
+# 固定不可調的設計（寫在 templates 裡）：
+#   - hostNetwork：mediasoup 要對外宣告節點的真實位址，而且所有連線共用一個媒體埠，NodePort 轉不了。
+#   - replicas 1、strategy Recreate：登入階段與發話權在記憶體裡，只能跑一份；主機網路也不能兩份同時綁埠。
+#   - 非 root（uid／gid 1000）、唯讀根檔案系統、drop ALL capabilities。
+
+nameOverride: ""
+fullnameOverride: ""
+
+# 映像。預設沿用「在節點上建好再匯入 containerd」的做法（不經 registry），見 README「映像」。
+image:
+  repository: relayfield
+  tag: local                 # 空白 = Chart 的 appVersion
+  pullPolicy: Never          # Never = 只用節點上已匯入的映像；改用 registry 時改成 IfNotPresent
+imagePullSecrets: []         # 例如 [{name: ghcr-pull}]；Secret 要先在 namespace 裡建好
+
+# 信令與網頁：HTTPS 與 WebSocket。手機 App 的伺服器位址填 https://<Edge 位址>:<port>。
+server:
+  host: "0.0.0.0"
+  port: 30787                # 在 K8s NodePort 範圍內：其他 NodePort 服務不可用這個埠
+  publicOrigin: ""           # 選填：經反向代理對外時的網址（PUBLIC_ORIGIN），一般留空
+
+# WebRTC 媒體（mediasoup WebRtcServer）。每個位址各綁一組 UDP 與 TCP，所有連線共用同一個埠。
+rtc:
+  enabled: true
+  port: 40000
+  # 要綁定並對外宣告的位址，逗號分隔。位址必須在節點的網卡上，否則服務起不來。
+  # 空白 = 用 downward API 取節點的 status.hostIP（K8s 認定的節點位址，即 --node-ip）。
+  # 節點有多張網卡、手機從不同網段連進來時，在這裡列出全部位址（不會自動加 hostIP）。
+  addresses: ""
+
+# 存取金鑰 FLEET_ACCESS_KEY（手機與值班台登入要用）。
+accessKey:
+  # 填已存在的 Secret 名稱就直接引用，chart 不建 Secret。
+  existingSecret: ""
+  secretKey: FLEET_ACCESS_KEY
+  # 留空時 chart 建 <fullname>-access，第一次安裝用隨機 32 字元產生；
+  # 之後升級用 lookup 讀回原值，不會重產。移除 release 時這個 Secret 會一起刪掉。
+  length: 32
+
+# HTTPS 憑證（伺服器自己提供 TLS）。
+tls:
+  # existingSecret：引用已存在的 kubernetes.io/tls Secret（建議，用內部 CA 簽發）
+  # selfSigned：chart 自己產生測試用 CA 與伺服器憑證（手機需先信任這個 CA，見 README）
+  mode: existingSecret
+  existingSecret: relayfield-tls
+  selfSigned:
+    # 憑證要涵蓋的 IP 與 DNS 名稱，逗號分隔；兩個至少填一個。rtc.addresses 有填時會自動加進 IP。
+    ipAddresses: ""
+    dnsNames: ""
+    days: 825
+    # 第一次產生後升級時沿用（lookup），手機不用重新信任。要換憑證：刪掉 <fullname>-tls 再升級。
+
+# 資料目錄 /data（帳號、群組、紀錄）與離線地圖 /maps（約 260 MB，唯讀）。
+# 預設用 hostPath：部分 Edge 的 K3s 停用了 local-storage，沒有 StorageClass 可用。
+persistence:
+  data:
+    type: hostPath           # hostPath | pvc | emptyDir（emptyDir 只給測試，Pod 重建資料就沒了）
+    hostPath:
+      path: /var/lib/relayfield/data
+      # 目錄不存在時由 kubelet 建立（root 擁有），再由 init container 改成 uid 1000。
+      # 改成 Directory 就要自己先建好目錄並 chown 1000:1000。
+      type: DirectoryOrCreate
+      fixOwnership: true     # true = 加一個只有 CHOWN 權限的 root init container，只改目錄本身的擁有者
+    pvc:
+      existingClaim: ""
+      storageClass: ""       # 空白 = 叢集預設 StorageClass
+      accessMode: ReadWriteOnce
+      size: 2Gi
+  maps:
+    enabled: true            # false = 不設 MAP_DIR，網頁照常運作，只是沒有底圖
+    type: hostPath           # hostPath | pvc
+    hostPath:
+      path: /var/lib/relayfield/maps
+      type: DirectoryOrCreate
+    pvc:
+      existingClaim: ""
+      storageClass: ""
+      accessMode: ReadWriteOnce
+      size: 1Gi
+    tiles: ""                # 選填：MAP_TILES，預設 taiwan.pmtiles
+
+# 地端 AI（選填）：網址留空就不啟用，回報照常走人工流程。
+# Pod 用主機網路，所以連得到節點上只聽 127.0.0.1 的服務，例如 http://127.0.0.1:8178。
+ai:
+  stt:
+    url: ""                  # 語音轉文字（whisper.cpp server）
+    model: ""                # 寫進草稿與紀錄，方便追查
+  llm:
+    url: ""                  # LLM（llama.cpp server，OpenAI 相容）
+    model: ""
+  tts:
+    url: ""                  # 語音合成（Kokoro）
+    model: ""
+    sid: ""                  # 說話者編號，空白 = 伺服器預設 0
+
+# 其他環境變數，例如 [{name: MAP_TILES, value: north.pmtiles}]
+extraEnv: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: "2"
+    memory: 512Mi
+
+probes:
+  readiness:
+    periodSeconds: 10
+  liveness:
+    periodSeconds: 20
+    failureThreshold: 3
+
+podAnnotations: {}
+nodeSelector: {}             # 有多個節點時用這個指定要跑在哪一台，例如 {kubernetes.io/hostname: <節點名>}
+tolerations: []
+affinity: {}

@@ -1420,6 +1420,7 @@ charts:
 
 # ───────────────────────────── 既有 ─────────────────────────────
 # vlm-app 0.1.1 已在 charts/vlm-app/0.1.1（11/16 VLM-02 上架），本目錄不重產、不改動。
+# relayfield 0.1.0 是手寫 chart（charts/relayfield/0.1.0，2026-12-01），不由 build.py 產生。
 
 # ═════════════════════════ Layer 2 自研模組：骨架 chart ═════════════════════════
 # skeleton: true → 加 ServiceAccount／RBAC 樣板、display-name 加「（骨架）」、映像位置必填。

@@ -1,0 +1,27 @@
+apiVersion: v2
+name: relayfield
+description: Relayfield 群組對講伺服器（mediasoup WebRTC 語音、值班台、離線地圖、地端 AI 回報；主機網路，每節點一份）
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: '>=1.28.0-0'
+icon: file://assets/logos/relayfield.png
+keywords:
+- edge-ai
+- pack-voice
+- ptt
+- webrtc
+- Applications
+annotations:
+  catalog.cattle.io/display-name: Relayfield 對講伺服器
+  catalog.cattle.io/certified: Voice/PTT
+  catalog.cattle.io/namespace: relayfield
+  catalog.cattle.io/release-name: relayfield
+  catalog.cattle.io/os: linux
+  catalog.cattle.io/permits-os: linux
+  catalog.cattle.io/kube-version: '>=1.28.0-0'
+  edge-ai/pack: Voice/PTT
+  edge-ai/tier: Node（Survivable）
+  edge-ai/arch: amd64, arm64
+  edge-ai/license: 自研（專有）
+  edge-ai/chart-kind: edge-ai-authored

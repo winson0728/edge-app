@@ -1,0 +1,189 @@
+# Rancher 安裝表單（Apps → Charts → Relayfield 對講伺服器）。進階參數用 Edit YAML。
+questions:
+# ── 映像 ──
+- variable: image.repository
+  label: 映像名稱
+  description: 預設 relayfield（已匯入節點 containerd 的本機映像）；改用 registry 時填完整路徑
+  type: string
+  default: relayfield
+  group: 映像
+- variable: image.tag
+  label: 映像標籤
+  description: 預設 local；留空 = Chart 的 appVersion
+  type: string
+  default: local
+  group: 映像
+- variable: image.pullPolicy
+  label: 拉取策略
+  description: Never = 只用節點上已匯入的映像；IfNotPresent／Always = 從 registry 拉
+  type: enum
+  options: [Never, IfNotPresent, Always]
+  default: Never
+  group: 映像
+
+# ── 網路 ──
+- variable: server.port
+  label: 信令埠（HTTPS／WebSocket）
+  description: 手機 App 的伺服器位址填 https://<Edge 位址>:<這個埠>。節點上不可有其他服務或 NodePort 佔用
+  type: int
+  default: 30787
+  min: 1
+  max: 65535
+  group: 網路
+- variable: rtc.enabled
+  label: 啟用 WebRTC 語音
+  type: boolean
+  default: true
+  group: 網路
+  show_subquestion_if: true
+  subquestions:
+  - variable: rtc.port
+    label: 媒體埠（UDP 與 TCP）
+    description: 所有連線共用這一個埠；節點上不可被佔用
+    type: int
+    default: 40000
+    min: 1
+    max: 65535
+  - variable: rtc.addresses
+    label: 對外宣告位址
+    description: 逗號分隔的 IP，必須是節點網卡上的位址。留空 = 節點的 status.hostIP；節點有多個網段、手機從不同網段連入時要全部列出
+    type: string
+    default: ""
+
+# ── 存取金鑰 ──
+- variable: accessKey.existingSecret
+  label: 既有金鑰 Secret
+  description: 含 FLEET_ACCESS_KEY 鍵的 Secret 名稱。留空 = chart 自動產生隨機金鑰（升級時沿用，不重產）
+  type: string
+  default: ""
+  group: 存取金鑰
+
+# ── TLS 憑證 ──
+- variable: tls.mode
+  label: HTTPS 憑證來源
+  description: existingSecret = 引用既有 kubernetes.io/tls Secret（建議，內部 CA 簽發，Android App 內建信任）；selfSigned = 測試用自簽，手機需信任 CA，而 Android App 不吃使用者安裝的 CA，只適合瀏覽器測試
+  type: enum
+  options: [existingSecret, selfSigned]
+  default: existingSecret
+  group: TLS 憑證
+- variable: tls.existingSecret
+  label: TLS Secret 名稱
+  description: 要先在這個 namespace 建好（kubectl create secret tls ...）
+  type: string
+  default: relayfield-tls
+  show_if: "tls.mode=existingSecret"
+  group: TLS 憑證
+- variable: tls.selfSigned.ipAddresses
+  label: 自簽憑證涵蓋的 IP
+  description: 逗號分隔，填手機連線用的 Edge 位址（與 DNS 名稱至少填一個）。自簽憑證：手機需信任 CA，取得方式見安裝後的說明
+  type: string
+  default: ""
+  show_if: "tls.mode=selfSigned"
+  group: TLS 憑證
+- variable: tls.selfSigned.dnsNames
+  label: 自簽憑證涵蓋的 DNS 名稱
+  description: 逗號分隔，可留空
+  type: string
+  default: ""
+  show_if: "tls.mode=selfSigned"
+  group: TLS 憑證
+
+# ── 儲存 ──
+- variable: persistence.data.type
+  label: 資料目錄類型
+  description: hostPath = 節點本機目錄（預設，適用停用 local-storage 的 K3s）；pvc = 用 StorageClass；emptyDir = 只給測試
+  type: enum
+  options: [hostPath, pvc, emptyDir]
+  default: hostPath
+  group: 儲存
+- variable: persistence.data.hostPath.path
+  label: 資料目錄（節點路徑）
+  type: string
+  default: /var/lib/relayfield/data
+  show_if: "persistence.data.type=hostPath"
+  group: 儲存
+- variable: persistence.data.pvc.storageClass
+  label: 資料 PVC 的 StorageClass
+  description: 留空 = 叢集預設
+  type: string
+  default: ""
+  show_if: "persistence.data.type=pvc"
+  group: 儲存
+- variable: persistence.data.pvc.size
+  label: 資料 PVC 大小
+  type: string
+  default: 2Gi
+  show_if: "persistence.data.type=pvc"
+  group: 儲存
+- variable: persistence.maps.enabled
+  label: 掛載離線地圖
+  description: 圖資（taiwan.pmtiles、fonts/、sprites/）約 260 MB，要另外複製進去；沒有圖資時網頁照常運作，只是沒有底圖
+  type: boolean
+  default: true
+  group: 儲存
+  show_subquestion_if: true
+  subquestions:
+  - variable: persistence.maps.type
+    label: 地圖目錄類型
+    type: enum
+    options: [hostPath, pvc]
+    default: hostPath
+  - variable: persistence.maps.hostPath.path
+    label: 地圖目錄（節點路徑）
+    type: string
+    default: /var/lib/relayfield/maps
+    show_if: "persistence.maps.type=hostPath"
+
+# ── 地端 AI（選填，網址留空就不啟用） ──
+- variable: ai.stt.url
+  label: 語音轉文字（STT）網址
+  description: 例如 http://127.0.0.1:8178（Pod 用主機網路，連得到節點上只聽 127.0.0.1 的服務）
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.stt.model
+  label: STT 模型名稱
+  description: 寫進草稿與紀錄，方便追查
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.llm.url
+  label: LLM 網址
+  description: 例如 http://127.0.0.1:8181（OpenAI 相容 API）
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.llm.model
+  label: LLM 模型名稱
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.tts.url
+  label: 語音合成（TTS）網址
+  description: 例如 http://127.0.0.1:8182
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.tts.model
+  label: TTS 模型名稱
+  type: string
+  default: ""
+  group: 地端 AI
+- variable: ai.tts.sid
+  label: TTS 說話者編號
+  description: 留空 = 伺服器預設 0
+  type: string
+  default: ""
+  group: 地端 AI
+
+# ── 資源 ──
+- variable: resources.limits.cpu
+  label: CPU 上限
+  type: string
+  default: "2"
+  group: 資源
+- variable: resources.limits.memory
+  label: 記憶體上限
+  type: string
+  default: 512Mi
+  group: 資源

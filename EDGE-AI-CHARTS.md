@@ -3,6 +3,7 @@
 本 repo（`winson0728/edge-app`）是 Rancher 的 **Git 型套件庫**：Rancher 直接讀 `charts/<name>/<version>/`，不需要 `index.yaml`。
 Edge AI 平台（v2 Roadmap 三層架構：Hub／Node／Gateway）Layer 1 直接部署的開源套件，都以 `edgeai-*` 為名放在這裡；
 既有的 `vlm-app`、`srs`、`doublinks`、`zerotier-planet` 不受影響。
+自研應用 `relayfield`（群組對講伺服器，手寫 chart，不經 `tools/edgeai/build.py`）見 `charts/relayfield/0.1.0/README.md`。
 
 - 規劃依據：`edge-ai-plan-review-and-v2-roadmap.md`（§3.3 Pack、§5 OSS 授權）、`edge-ai-custom-modules-implementation-plan.md`（Layer 1 清單）
 - 範圍：**開源套件 32 個**（上游 wrapper 23、自寫 9）＋ **Layer 2 自研模組骨架 11 個** ＋ 既有 vlm-app。

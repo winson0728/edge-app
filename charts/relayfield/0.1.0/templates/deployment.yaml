@@ -1,0 +1,218 @@
+{{- $data := .Values.persistence.data -}}
+{{- $maps := .Values.persistence.maps -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "relayfield.fullname" . }}
+  labels:
+    {{- include "relayfield.labels" . | nindent 4 }}
+spec:
+  # 登入階段與發話權都放在記憶體裡，只能跑一份；更新時先停舊的再起新的（主機網路也不能兩份同時綁埠）。
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "relayfield.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "relayfield.selectorLabels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and (eq $data.type "hostPath") $data.hostPath.fixOwnership }}
+      initContainers:
+        # kubelet 建的 hostPath 目錄是 root 擁有；只改 /data 這一層的擁有者，不遞迴。
+        - name: data-owner
+          image: {{ include "relayfield.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "[ \"$(stat -c %u:%g /data)\" = 1000:1000 ] || chown 1000:1000 /data"]
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "relayfield.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # hostNetwork 下 hostPort 等於 containerPort；宣告出來讓排程器避開已佔用這些埠的節點。
+          ports:
+            - name: https
+              containerPort: {{ .Values.server.port }}
+              hostPort: {{ .Values.server.port }}
+              protocol: TCP
+            {{- if .Values.rtc.enabled }}
+            - name: rtc-udp
+              containerPort: {{ .Values.rtc.port }}
+              hostPort: {{ .Values.rtc.port }}
+              protocol: UDP
+            - name: rtc-tcp
+              containerPort: {{ .Values.rtc.port }}
+              hostPort: {{ .Values.rtc.port }}
+              protocol: TCP
+            {{- end }}
+          env:
+            - name: HOST
+              value: {{ .Values.server.host | quote }}
+            # 手機與值班台的網址：https://<Edge 位址>:<port>。
+            - name: PORT
+              value: {{ .Values.server.port | quote }}
+            {{- with .Values.server.publicOrigin }}
+            - name: PUBLIC_ORIGIN
+              value: {{ . | quote }}
+            {{- end }}
+            - name: FLEET_DATA_DIR
+              value: /data
+            - name: FLEET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "relayfield.accessSecretName" . }}
+                  key: {{ .Values.accessKey.secretKey }}
+            # 伺服器自己提供 HTTPS。
+            - name: TLS_CERT
+              value: /tls/tls.crt
+            - name: TLS_KEY
+              value: /tls/tls.key
+            {{- if .Values.rtc.enabled }}
+            # WebRTC 語音。位址要在節點網卡上，不在的話服務起不來。
+            {{- if not (include "relayfield.splitList" .Values.rtc.addresses | fromJsonArray) }}
+            # rtc.addresses 沒填：用節點的 status.hostIP（下方 RTC_ADDRESSES 引用）。
+            - name: RELAYFIELD_NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            {{- end }}
+            - name: RTC_ENABLED
+              value: "1"
+            - name: RTC_PORT
+              value: {{ .Values.rtc.port | quote }}
+            - name: RTC_ADDRESSES
+              value: {{ include "relayfield.rtcAddresses" . | quote }}
+            {{- end }}
+            {{- if $maps.enabled }}
+            # 離線地圖：taiwan.pmtiles、fonts/、sprites/。沒有圖資時網頁照常運作，只是沒有底圖。
+            - name: MAP_DIR
+              value: /maps
+            {{- with $maps.tiles }}
+            - name: MAP_TILES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.ai.stt.url }}
+            # 地端 AI：沒設網址就不啟用，回報照常走人工流程。
+            - name: AI_STT_URL
+              value: {{ . | quote }}
+            {{- with $.Values.ai.stt.model }}
+            - name: AI_STT_MODEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.ai.llm.url }}
+            - name: AI_LLM_URL
+              value: {{ . | quote }}
+            {{- with $.Values.ai.llm.model }}
+            - name: AI_LLM_MODEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.ai.tts.url }}
+            - name: AI_TTS_URL
+              value: {{ . | quote }}
+            {{- with $.Values.ai.tts.model }}
+            - name: AI_TTS_MODEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if ne (toString $.Values.ai.tts.sid) "" }}
+            - name: AI_TTS_SID
+              value: {{ $.Values.ai.tts.sid | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- if $maps.enabled }}
+            - name: maps
+              mountPath: /maps
+              readOnly: true
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /api/config
+              port: {{ .Values.server.port }}
+              scheme: HTTPS
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+          livenessProbe:
+            httpGet:
+              path: /api/config
+              port: {{ .Values.server.port }}
+              scheme: HTTPS
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- include "relayfield.volumeSource" (list . "data" $data) | nindent 10 }}
+        - name: tls
+          secret:
+            secretName: {{ include "relayfield.tlsSecretName" . }}
+        {{- if $maps.enabled }}
+        # 地圖圖資約 260 MB，和資料分開放，換版備份 data 時不必一起複製。
+        - name: maps
+          {{- include "relayfield.volumeSource" (list . "maps" $maps) | nindent 10 }}
+        {{- end }}

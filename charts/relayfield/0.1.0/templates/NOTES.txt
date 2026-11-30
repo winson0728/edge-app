@@ -1,0 +1,28 @@
+Relayfield 對講伺服器已部署：release「{{ .Release.Name }}」，namespace「{{ .Release.Namespace }}」，映像 {{ include "relayfield.image" . }}。
+
+1. 伺服器網址（Pod 用主機網路，直接聽節點的埠）：
+     https://<Edge 位址>:{{ .Values.server.port }}
+   Android App 的「伺服器位址」與值班台瀏覽器都填這個網址。
+{{- if .Values.rtc.enabled }}
+   WebRTC 媒體：UDP 與 TCP {{ .Values.rtc.port }}，宣告位址 {{ .Values.rtc.addresses | default "＝節點 status.hostIP" }}。
+{{- end }}
+
+2. 存取金鑰（登入用）：
+     kubectl -n {{ .Release.Namespace }} get secret {{ include "relayfield.accessSecretName" . }} -o jsonpath='{.data.{{ .Values.accessKey.secretKey }}}' | base64 -d; echo
+
+3. HTTPS 憑證：
+{{- if eq .Values.tls.mode "selfSigned" }}
+   測試用自簽憑證：手機需信任 CA，否則連不上。先取出 CA：
+     kubectl -n {{ .Release.Namespace }} get secret {{ include "relayfield.tlsSecretName" . }} -o jsonpath='{.data.ca\.crt}' | base64 -d > relayfield-ca.crt
+   - 瀏覽器（值班台、手機 Chrome）：把 relayfield-ca.crt 裝成信任的根憑證。
+   - Relayfield Android App 只信任系統 CA 與 App 內建的 Relayfield CA，不吃使用者自行安裝的 CA；
+     要用 App 連自簽模式，得把這個 CA 放進 App 的 res/raw 重新建置。正式使用請改 tls.mode=existingSecret。
+{{- else }}
+   使用既有 Secret「{{ .Values.tls.existingSecret }}」。Secret 不存在時 Pod 會停在 ContainerCreating。
+{{- end }}
+
+4. 檢查：
+     kubectl -n {{ .Release.Namespace }} get pods -o wide
+     curl -sk -o /dev/null -w '%{http_code}\n' https://<Edge 位址>:{{ .Values.server.port }}/api/config   # 應回 200
+
+注意：每個節點只能跑一份；節點上的 {{ .Values.server.port }}{{ if .Values.rtc.enabled }} 與 {{ .Values.rtc.port }}{{ end }} 不能被其他 NodePort 或主機服務佔用。

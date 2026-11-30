@@ -1,0 +1,28 @@
+# helm lint／template 測試值：位址用 RFC 5737 文件範例網段，不含真實位址、金鑰或憑證。
+rtc:
+  addresses: "192.0.2.10, 198.51.100.20"
+tls:
+  mode: selfSigned
+  selfSigned:
+    ipAddresses: "192.0.2.10"
+    dnsNames: "relayfield.example.test"
+persistence:
+  data:
+    hostPath:
+      path: /var/lib/relayfield/data
+  maps:
+    hostPath:
+      path: /var/lib/relayfield/maps
+ai:
+  stt:
+    url: "http://127.0.0.1:8178"
+    model: "whisper.cpp large-v3-turbo"
+  llm:
+    url: "http://127.0.0.1:8181"
+    model: "llama.cpp"
+  tts:
+    url: "http://127.0.0.1:8182"
+    model: "Kokoro"
+    sid: 3
+nodeSelector:
+  kubernetes.io/arch: arm64

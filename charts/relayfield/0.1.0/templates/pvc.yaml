@@ -1,0 +1,23 @@
+{{- range $key, $v := dict "data" .Values.persistence.data "maps" .Values.persistence.maps }}
+{{- if and (eq $v.type "pvc") (not $v.pvc.existingClaim) (or (eq $key "data") $v.enabled) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-%s" (include "relayfield.fullname" $) $key }}
+  labels:
+    {{- include "relayfield.labels" $ | nindent 4 }}
+  annotations:
+    # 移除 release 時保留資料。
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ $v.pvc.accessMode }}
+  {{- with $v.pvc.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $v.pvc.size }}
+{{- end }}
+{{- end }}
