@@ -19,9 +19,10 @@
   - TLS：用 Relayfield 內部 CA（開發機 `%USERPROFILE%\.relayfield-ca\`，Android App 內建信任）另簽一張 edge-127 用的伺服器憑證，檔案在 `%USERPROFILE%\.relayfield-ca\edge-127\`（不在 repo），放進 127 的 Secret `relayfield/relayfield-tls`。原本 Thor 的憑證沒動。
   - 安裝：Rancher Apps → edge-127 → Relayfield 對講伺服器 0.1.0，表單預設值；namespace／release 都是 `relayfield`。Pod Ready、data 目錄 chown 成功、downward API 帶入節點位址、`/api/config` 節點上 200、thor-check（在 Pod 內跑）12/12。
   - 升級：表單把對外位址改成 LAN＋ZeroTier 兩個位址 → Recreate 正常、兩個位址都綁上、**金鑰 Secret 雜湊前後相同**（lookup 生效）。
-  - **外部連不進來**：127 開著 ufw（預設拒絕，只放行 8000、1883、22、5201），30787、40000 被擋。放行屬於改主機安全設定，等使用者同意。
+  - ufw：127 預設拒絕進入。使用者同意可關 ufw；實際只放行 `30787/tcp`、`40000/udp`、`40000/tcp`（註解 relayfield-*），其他規則照舊。之後從開發機對 LAN 與 ZeroTier 兩個位址跑 thor-check 都 12/12。
+  - Rancher：edge-11、edge-51、edge-127、jetson-thor、dgx-spark 的 edge-app 套件庫都已刷新（48 個 chart，含 relayfield）。edge-thor 與 local 目前沒有 edge-app 套件庫。
 - **未完成的工作與下一步**：
-  1. 使用者同意後在 127 放行 `30787/tcp`、`40000/udp`、`40000/tcp`，再由使用者用手機登入、通話（手機未接 adb，要使用者操作）。
+  1. 使用者用手機登入、通話（手機未接 adb，要使用者操作）。要移除放行：`sudo ufw delete allow 30787/tcp` 等三條。
   2. **映像放哪裡等使用者決定**：私有 GHCR＋imagePullSecret／Lab Harbor（edgeai-harbor）／維持匯入節點 `pullPolicy: Never`（目前預設）。前兩者需要新帳號或金鑰，要先問使用者。
   3. 驗收完是否保留 127 上的 release `relayfield`，由使用者決定（移除：Rancher 刪 App、刪 namespace `relayfield`、`/var/lib/relayfield`）。
 - **注意事項與禁區**：

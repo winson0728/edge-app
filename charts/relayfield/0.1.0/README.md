@@ -265,7 +265,9 @@ kubectl -n relayfield exec -i deploy/relayfield -c server -- sh -c \
 
 ### 實裝紀錄
 
-2026-12-01 在 edge-127（x86_64，k3s v1.33.5）經 Rancher Apps 表單安裝 0.1.0：Pod 1/1 Ready；`RTC_ADDRESSES` 留空時由 downward API 帶入節點位址；data 目錄由 init container 改成 uid 1000；`/api/config` 在節點上回 200；thor-check 12/12 通過。再從表單升級（填兩個對外位址）：Recreate 換版正常，兩個位址都綁上，**存取金鑰 Secret 升級前後相同**（lookup 生效）。
+2026-12-01 在 edge-127（x86_64，k3s v1.33.5）經 Rancher Apps 表單安裝 0.1.0：Pod 1/1 Ready；`RTC_ADDRESSES` 留空時由 downward API 帶入節點位址；data 目錄由 init container 改成 uid 1000；`/api/config` 在節點上回 200；thor-check 12/12 通過。再從表單升級（填兩個對外位址）：Recreate 換版正常，兩個位址都綁上，**存取金鑰 Secret 升級前後相同**（lookup 生效）。ufw 放行三個埠後，從開發機經網路對兩個位址跑 thor-check 都是 12/12（`NODE_EXTRA_CA_CERTS` 指內部 CA，憑證驗證通過）。
+
+Windows 內建的 curl（schannel）對內部 CA 會因為查不到撤銷清單而失敗（exit 60），要加 `--ssl-no-revoke`；openssl 驗證是正常的。
 
 ## 疑難排解
 
