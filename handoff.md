@@ -14,10 +14,16 @@
   - 自簽模式產生的憑證以 `openssl verify` 對 CA 驗證通過，SAN 含 `ipAddresses`、`dnsNames` 與 `rtc.addresses`。
   - 用等價 values 渲染後與原本的 Deployment 逐欄比對（env、volumeMounts、volumes 順序也相同），差異只有：標準標籤／selector、namespace 由 Helm 指定、加上 hostPort 宣告、`enableServiceLinks: false`。差異表與從 kubectl 部署遷移的步驟寫在 chart README。
   - 失敗情境（tls.mode 錯、自簽沒填位址、rtc.addresses 不是 IP、埠相同、儲存類型錯）都會在渲染時以中文訊息擋下。
+- **edge-127 實裝（2026-12-01，使用者選 edge-127）**：
+  - 映像：127 與開發機都沒有 docker，在 127 開臨時 kaniko Pod（namespace `relayfield-build`）照 Dockerfile 建 amd64，匯入 containerd 為 `relayfield:local` 與 `relayfield:d755aaf`（Relayfield commit `d755aaf`）；建置 namespace 與暫存檔已刪，kaniko 映像留在節點快取。
+  - TLS：用 Relayfield 內部 CA（開發機 `%USERPROFILE%\.relayfield-ca\`，Android App 內建信任）另簽一張 edge-127 用的伺服器憑證，檔案在 `%USERPROFILE%\.relayfield-ca\edge-127\`（不在 repo），放進 127 的 Secret `relayfield/relayfield-tls`。原本 Thor 的憑證沒動。
+  - 安裝：Rancher Apps → edge-127 → Relayfield 對講伺服器 0.1.0，表單預設值；namespace／release 都是 `relayfield`。Pod Ready、data 目錄 chown 成功、downward API 帶入節點位址、`/api/config` 節點上 200、thor-check（在 Pod 內跑）12/12。
+  - 升級：表單把對外位址改成 LAN＋ZeroTier 兩個位址 → Recreate 正常、兩個位址都綁上、**金鑰 Secret 雜湊前後相同**（lookup 生效）。
+  - **外部連不進來**：127 開著 ufw（預設拒絕，只放行 8000、1883、22、5201），30787、40000 被擋。放行屬於改主機安全設定，等使用者同意。
 - **未完成的工作與下一步**：
-  1. **映像放哪裡等使用者決定**：私有 GHCR＋imagePullSecret／Lab Harbor（edgeai-harbor）／維持匯入節點 `pullPolicy: Never`（目前預設）。前兩者需要新帳號或金鑰，要先問使用者。
-  2. **Rancher 實裝尚未做**（edge-127 或 edge-thor），要先問使用者：會佔用節點的 30787 與 40000。edge-thor 上已有 kubectl 部署的 Relayfield 佔著這兩個埠，要嘛先停掉舊部署（照 README「從原本的 kubectl 部署換成 chart」），要嘛選 edge-127（要先在那台匯入 amd64 映像）。驗收：`/api/config` 回 200、手機能登入、能通話；並實測升級後金鑰 Secret 不變（`lookup` 只有在真的叢集上才生效，`helm template` 驗不到）。
-  3. 實裝時確認 hostPath `DirectoryOrCreate`＋chown init container 在 K3s 上行為正確（只在 template 層驗過）。
+  1. 使用者同意後在 127 放行 `30787/tcp`、`40000/udp`、`40000/tcp`，再由使用者用手機登入、通話（手機未接 adb，要使用者操作）。
+  2. **映像放哪裡等使用者決定**：私有 GHCR＋imagePullSecret／Lab Harbor（edgeai-harbor）／維持匯入節點 `pullPolicy: Never`（目前預設）。前兩者需要新帳號或金鑰，要先問使用者。
+  3. 驗收完是否保留 127 上的 release `relayfield`，由使用者決定（移除：Rancher 刪 App、刪 namespace `relayfield`、`/var/lib/relayfield`）。
 - **注意事項與禁區**：
   - 本 repo 公開：不寫帳密、token、內部位址、主機帳號；實裝用的位址清單放 repo 外。
   - Relayfield Android App 的 network security config 只信任系統 CA 與 App 內建的 Relayfield CA，**不信任使用者自行安裝的 CA**：自簽模式下 App 連不上，只適合瀏覽器測試。正式用 `tls.mode: existingSecret`（內部 CA 簽發）。

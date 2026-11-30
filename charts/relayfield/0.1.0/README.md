@@ -51,6 +51,22 @@ docker buildx build --platform linux/amd64 -t relayfield:local --output type=doc
 sudo k3s ctr images import relayfield-arm64.tar
 ```
 
+節點和開發機都沒有 docker 時，可以在叢集裡開一個臨時的 kaniko Pod，照 Dockerfile 建出 tar 再匯入（2026-12-01 在 edge-127 用過，約 1 分鐘）：
+
+```bash
+# 在節點上：原始碼解到 /tmp/relayfield-build/ctx（只需要 Dockerfile、.dockerignore、package*.json、server/、public/）
+kubectl create namespace relayfield-build
+kubectl -n relayfield-build run kaniko --restart=Never --image=gcr.io/kaniko-project/executor:v1.23.2 \
+  --overrides='{"spec":{"containers":[{"name":"kaniko","image":"gcr.io/kaniko-project/executor:v1.23.2",
+    "args":["--context=dir:///ctx","--dockerfile=/ctx/Dockerfile","--no-push","--destination=relayfield:local","--tar-path=/out/relayfield.tar"],
+    "volumeMounts":[{"name":"ctx","mountPath":"/ctx","readOnly":true},{"name":"out","mountPath":"/out"}]}],
+    "volumes":[{"name":"ctx","hostPath":{"path":"/tmp/relayfield-build/ctx","type":"Directory"}},
+               {"name":"out","hostPath":{"path":"/tmp/relayfield-build/out","type":"DirectoryOrCreate"}}]}}'
+kubectl -n relayfield-build wait pod/kaniko --for=jsonpath='{.status.phase}'=Succeeded --timeout=15m
+sudo k3s ctr -n k8s.io images import /tmp/relayfield-build/out/relayfield.tar
+kubectl delete namespace relayfield-build && sudo rm -rf /tmp/relayfield-build
+```
+
 建議另外打上版本標籤（例如 `relayfield:<git 短 sha>`），在表單的「映像標籤」填它，換版與退版比較清楚；`local` 只是沿用現有部署的習慣。
 
 #### 推到 registry（決定選項 1 或 2 之後）
@@ -95,6 +111,18 @@ kubectl -n relayfield create secret tls relayfield-tls --cert=server.crt --key=s
 - 地圖 `/var/lib/relayfield/maps`（唯讀掛載）：放 `taiwan.pmtiles`、`fonts/`、`sprites/`，約 260 MB，要另外複製進去。沒有圖資時網頁照常運作，只是沒有底圖。
 
 改用 PVC：`persistence.data.type: pvc`（`storageClass` 留空 = 叢集預設，或填 `existingClaim`）。chart 建的 PVC 帶 `helm.sh/resource-policy: keep`，移除 release 時不會刪掉資料。
+
+### 4. 主機防火牆
+
+Pod 用主機網路，連線走主機的 INPUT 鏈，**主機防火牆會擋**（NodePort 經 DNAT 走 FORWARD，不受 ufw 的 INPUT 規則影響，所以其他 app 沒遇過）。節點開著 ufw 時要放行：
+
+```bash
+sudo ufw allow 30787/tcp
+sudo ufw allow 40000/udp
+sudo ufw allow 40000/tcp
+```
+
+沒放行時症狀是：節點本機 `curl https://<Edge 位址>:30787/api/config` 回 200，從其他機器連則逾時。
 
 ## 安裝
 
@@ -227,7 +255,17 @@ kubectl -n relayfield get pods -o wide
 curl -sk -o /dev/null -w '%{http_code}\n' https://<Edge 位址>:30787/api/config    # 200
 ```
 
-Relayfield 專案的 `tools/thor-check.mjs` 可以做完整檢查（登入、WebSocket、WebRTC 傳輸）。
+Relayfield 專案的 `tools/thor-check.mjs` 可以做完整檢查（登入、WebSocket、WebRTC 傳輸）。開發機連不到節點時，可以把腳本從 stdin 餵進 Pod 跑（Pod 裡有 `ws` 套件；`RELAY_URL` 要用節點位址，不要用 127.0.0.1，否則「媒體位址含伺服器本身」那項會失敗）：
+
+```bash
+kubectl -n relayfield exec -i deploy/relayfield -c server -- sh -c \
+  'RELAY_URL=https://<Edge 位址>:30787 RELAY_KEY=$FLEET_ACCESS_KEY NODE_TLS_REJECT_UNAUTHORIZED=0 node --input-type=module - /app' \
+  < tools/thor-check.mjs        # 應為 12/12 passed
+```
+
+### 實裝紀錄
+
+2026-12-01 在 edge-127（x86_64，k3s v1.33.5）經 Rancher Apps 表單安裝 0.1.0：Pod 1/1 Ready；`RTC_ADDRESSES` 留空時由 downward API 帶入節點位址；data 目錄由 init container 改成 uid 1000；`/api/config` 在節點上回 200；thor-check 12/12 通過。再從表單升級（填兩個對外位址）：Recreate 換版正常，兩個位址都綁上，**存取金鑰 Secret 升級前後相同**（lookup 生效）。
 
 ## 疑難排解
 
@@ -235,6 +273,7 @@ Relayfield 專案的 `tools/thor-check.mjs` 可以做完整檢查（登入、Web
 - **`EADDRINUSE`**：節點上已有程式（或另一份 Relayfield）佔用 30787 或 40000。
 - **Pod 停在 Pending，事件是 `didn't have free ports`**：節點上已經有一份 Relayfield 在跑。
 - **Pod 停在 ContainerCreating**：TLS Secret 或金鑰 Secret 不存在；或節點登記的位址（`--node-ip`）不在任何介面上，叢集內部連不到 API。
+- **節點本機連得到、其他機器連 30787 逾時**：主機防火牆（ufw）沒放行，見「主機防火牆」。
 - **`ErrImageNeverPull`**：映像還沒匯入這個節點的 containerd，見「映像」。
 - **手機登入失敗、憑證錯誤**：伺服器憑證沒有涵蓋手機填的位址；或用了自簽模式（Android App 不信任使用者安裝的 CA）。
 - **用 hostIP 時手機連不到語音**：`status.hostIP` 是 K8s 登記的節點位址，可能不是手機所在網段的位址；在 `rtc.addresses` 列出手機能到的位址。
