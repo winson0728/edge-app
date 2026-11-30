@@ -3,7 +3,7 @@
 ## 本分支（claude/relayfield-chart-20261201）交接
 
 - **任務**：把自研 PTT 對講伺服器 Relayfield 包成 Helm chart `charts/relayfield/0.1.0/`，讓 Edge 從 Rancher Apps 一鍵安裝。以 Relayfield 專案的 `deploy/k3s/relayfield.yaml` 為底改寫；與 `edgeai-ptt-gateway`（Asterisk ARI 骨架）是不同設計，沒有動它。
-- **分支與 commit**：基於 `origin/main` `66b78df`。只推分支，合不合進 main 由負責人決定。
+- **分支與 commit**：基於 `origin/main` `66b78df`。2026-12-01 使用者要求 chart 放進 edge-app 讓 Rancher 能部署，已 fast-forward 合進 `main`。
 - **目前做到哪**：
   - chart 完成：`Chart.yaml`、`values.yaml`、`questions.yaml`（繁中表單）、`app-readme.md`、`README.md`、`templates/`（deployment、secrets、pvc、validate、NOTES）、`ci/test-values.yaml`；圖示 `assets/logos/relayfield.png`（沿用 App 圖示），`SOURCES.md`、`EDGE-AI-CHARTS.md`、`tools/edgeai/catalog.yaml` 各加一行說明。
   - 參數化：信令埠 30787、媒體埠 40000（UDP／TCP）、`RTC_ADDRESSES`（留空 = downward API `status.hostIP`，表單可填多個）、資料與地圖目錄（預設 hostPath，可改 PVC）、地端 AI 三組端點與模型（選填）、資源、nodeSelector／tolerations／affinity。
